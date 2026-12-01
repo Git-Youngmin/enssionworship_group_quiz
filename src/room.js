@@ -148,8 +148,10 @@ export class Room extends DurableObject {
   }
 
   webSocketClose(ws, code) {
+    // 닫힘 인사에 답한다. 비정상 종료 코드(1004·1005·1006·1015)는 코드 없이 닫는다 (Cloudflare 문서의 방식)
     try {
-      ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye');
+      if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code, 'bye');
+      else ws.close();
     } catch {}
     this.onDisconnect(ws);
   }
@@ -241,8 +243,9 @@ export class Room extends DurableObject {
     const att = ws.deserializeAttachment();
     const state = this.load();
     if (!state || !att?.playerId) return;
-    // 같은 사람의 다른 연결(탭)이 남아 있으면 끊긴 것으로 치지 않는다
-    const others = this.ctx.getWebSockets().filter((w) => w !== ws && w.deserializeAttachment()?.playerId === att.playerId);
+    // 같은 사람의 다른 연결(탭)이 "열려 있으면" 끊긴 것으로 치지 않는다.
+    // getWebSockets() 는 닫히는 중인 연결도 돌려줄 수 있어서, 열린 것(readyState 1)만 센다.
+    const others = this.ctx.getWebSockets().filter((w) => w !== ws && w.readyState === 1 && w.deserializeAttachment()?.playerId === att.playerId);
     if (others.length > 0) return;
     const r = reduce(state, { type: 'setConnected', playerId: att.playerId, connected: false }, { now: Date.now() });
     if (!r.ok) return;

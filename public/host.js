@@ -1,5 +1,5 @@
 // 진행자 화면: 방 만들기 → 큰 화면(QR·질문·익명 답·정답 공개) + 하단 조작 패널
-import { h, mount, toast, store, qrSvg, inviteButtons, joinUrl, connectRoom, statusBanner, syncClock, timerEl, nameTags, tallyView, awardsView, finaleTitle, recapView, controlsBar, clearBar, slip, stamp, voteDots, logo, icon, FATAL_TEXT } from './common.js';
+import { h, mount, toast, store, qrSvg, inviteButtons, joinUrl, connectRoom, statusBanner, syncClock, timerEl, announce, nameTags, tallyView, awardsView, finaleTitle, recapView, controlsBar, clearBar, slip, stamp, voteDots, logo, icon, FATAL_TEXT } from './common.js';
 
 const app = document.getElementById('app');
 const HOST_KEY = 'jinquiz.host';
@@ -56,7 +56,7 @@ async function setupScreen() {
     createBtn.disabled = total() < 1;
   };
 
-  const customInput = h('input', { class: 'field', maxlength: 60, placeholder: '직접 질문 추가 (예: 가장 좋아하는 간식은?)' });
+  const customInput = h('input', { class: 'field', name: 'custom-question', 'aria-label': '직접 질문 추가', maxlength: 60, placeholder: '직접 질문 추가 (예: 가장 좋아하는 간식은?)' });
   const addCustom = () => {
     const text = customInput.value.trim();
     if (!text) return;
@@ -130,6 +130,7 @@ function render() {
     bar?.remove();
     document.body.append(controlsBar(v, send, { onCloseRoom: () => { store.del(HOST_KEY); notice = '방을 닫았어요.'; setupScreen(); } }));
   }
+  if (key !== renderKey) announce({ lobby: '대기실입니다', writing: '답 쓰기가 시작됐어요', guessing: `${(v.round?.index ?? 0) + 1}번째 문제, 투표가 시작됐어요`, reveal: '정답이 공개됐어요', final: '어워드가 시작됐어요' }[v.phase] ?? '');
   renderKey = key;
   const screens = { lobby: lobbyScreen, writing: writingScreen, guessing: guessingScreen, reveal: revealScreen, final: finalScreen };
   mount(app, screens[v.phase](v));
@@ -154,7 +155,7 @@ function lobbyScreen(v) {
       h('div', { class: 'center' }, qrSvg(joinUrl(v.code)), h('p', { class: 'muted', style: 'margin-top:8px' }, 'QR을 찍거나 아래 코드를 입력하세요')),
       h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
         h('p', { class: 'center muted' }, `${location.host} 에서 방 코드 입력`),
-        h('div', { class: 'code' }, v.code),
+        h('div', { class: 'code', translate: 'no' }, v.code),
         h('div', null, h('p', { class: 'center muted', style: 'margin-bottom:14px' }, v.players.length ? `입장한 사람 ${v.players.length}명` : '아직 아무도 없어요. 기다리는 중…'), nameTags(v)))),
     h('div', { class: 'sheet' }, h('h2', { style: 'margin-bottom:6px' }, '오늘의 질문'), v.questions.map((q, i) => h('div', null, `${i + 1}. ${q.text}`))),
     phoneControlLink(),

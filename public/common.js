@@ -171,6 +171,16 @@ export function syncClock(view) {
   }
 }
 
+/** 화면이 바뀔 때 스크린 리더에게 알린다 (눈에는 보이지 않음) */
+export function announce(text) {
+  let el = document.getElementById('live');
+  if (!el) {
+    el = h('div', { id: 'live', class: 'sr', 'aria-live': 'polite', role: 'status' });
+    document.body.append(el);
+  }
+  el.textContent = text;
+}
+
 export function timerEl() {
   return h('div', { class: 'timer', dataset: { timer: '1' } }, h('span', { class: 'num' }, ''), h('div', { class: 'bar' }, h('i')));
 }
@@ -181,7 +191,7 @@ function tickTimers() {
     if (left == null) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     el.querySelector('.num').textContent = `${Math.ceil(left / 1000)}`;
-    el.querySelector('.bar > i').style.width = `${Math.min(100, (left / clock.total) * 100)}%`;
+    el.querySelector('.bar > i').style.transform = `scaleX(${Math.min(1, left / clock.total)})`;
     el.classList.toggle('urgent', left <= 5000);
   });
 }

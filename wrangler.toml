@@ -1,6 +1,6 @@
 name = "enssionworship-group-quiz"
 main = "src/index.js"
-compatibility_date = "2025-09-01"
+compatibility_date = "2026-11-01" # 2026-04-07 이후 날짜: WebSocket 닫힘 응답을 런타임이 자동 처리
 
 # 화면(정적 파일). /api/*, /ws/* 만 Worker 가 처리하고 나머지는 Worker 를 거치지 않고
 # 바로 제공된다 → 정적 파일 요청은 Worker 요청 수에 포함되지 않음(무료 요금제에 유리)

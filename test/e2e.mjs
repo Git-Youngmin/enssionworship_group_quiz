@@ -151,6 +151,25 @@ ok('끊겼다가 토큰으로 같은 사람으로 복귀');
   ok('저장 정보를 잃은 사람이 같은 닉네임으로 이어하기 (접속 중이면 거절, 옛 토큰 무효)');
 }
 
+// ───────────── 3-2b. 같은 사람의 두 연결을 거의 동시에 닫아도 끊김으로 처리 ─────────────
+{
+  const owner = players[3]; // 요셉
+  const t1 = await connect(code, '요셉-탭1', { playerToken: owner.playerToken });
+  const t2 = await connect(code, '요셉-탭2', { playerToken: owner.playerToken });
+  owner.ws.close(); // 원래 연결도 닫는다
+  await sleep(300);
+  assert.equal(host.view.players.find((p) => p.name === '요셉').connected, true, '열린 연결이 남아 있으면 접속 중');
+  t1.ws.close();
+  t2.ws.close(); // 마지막 두 연결을 연달아 닫는다
+  await host.waitFor((v) => v.players.find((p) => p.name === '요셉')?.connected === false, '두 연결이 동시에 닫혀도 끊김 처리');
+  const back2 = await connect(code, '요셉(복귀)', { playerToken: owner.playerToken });
+  back2.playerToken = owner.playerToken;
+  back2.playerId = owner.playerId;
+  players[3] = back2;
+  await host.waitFor((v) => v.players.find((p) => p.name === '요셉')?.connected === true, '복귀 표시');
+  ok('같은 사람의 연결 여러 개: 하나라도 열려 있으면 접속 중, 모두 닫히면 끊김');
+}
+
 // ───────────── 3-3. 메시지 속도 제한 ─────────────
 {
   const spam = await connect(code, '연타', {});

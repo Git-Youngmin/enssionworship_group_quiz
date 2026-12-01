@@ -10,7 +10,8 @@
     "deploy": "wrangler deploy",
     "e2e": "node test/e2e.mjs",
     "capture": "node scripts/capture.cjs",
-    "icons": "node scripts/make-icons.cjs"
+    "icons": "node scripts/make-icons.cjs",
+    "ui": "node test/ui-flow.cjs && node test/ui-a11y.cjs"
   },
   "engines": {
     "node": ">=20"

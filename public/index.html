@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#FFF7E6">
+  <meta name="color-scheme" content="light">
   <meta name="description" content="서로 알아가는 진모임 퀴즈쇼. 폰으로 답을 쓰고, 익명으로 맞혀 보세요.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -33,7 +34,7 @@
     </div>
     <form class="card" id="join" style="display:flex;flex-direction:column;gap:12px">
       <label for="code">참가하기 · 방 코드 4자리</label>
-      <input class="field" id="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="예) 1234" style="text-align:center;font-size:1.6em;letter-spacing:.2em">
+      <input class="field" id="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" spellcheck="false" placeholder="예) 1234" style="text-align:center;font-size:1.6em;letter-spacing:.2em">
       <button class="btn block" type="submit">입장하기</button>
     </form>
     <a class="btn ghost block" href="/host.html">진행자로 방 만들기</a>

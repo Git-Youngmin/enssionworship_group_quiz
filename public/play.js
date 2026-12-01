@@ -1,5 +1,5 @@
 // 참가자(폰) 화면: 닉네임 → 답 쓰기 → 투표 → 결과
-import { h, mount, toast, store, connectRoom, statusBanner, syncClock, timerEl, nameTags, tallyView, awardsView, finaleTitle, recapView, controlsBar, clearBar, slip, stamp, voteDots, logo, icon, FATAL_TEXT } from './common.js';
+import { h, mount, toast, store, connectRoom, statusBanner, syncClock, timerEl, announce, nameTags, tallyView, awardsView, finaleTitle, recapView, controlsBar, clearBar, slip, stamp, voteDots, logo, icon, FATAL_TEXT } from './common.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -16,7 +16,7 @@ if (!/^\d{4}$/.test(code)) {
       if (/^\d{4}$/.test(v)) location.href = `/play.html?code=${v}`;
       else toast('방 코드는 숫자 4자리예요.');
     } },
-      h('input', { class: 'field', name: 'code', inputmode: 'numeric', maxlength: 4, placeholder: '예) 1234', autocomplete: 'off', style: 'text-align:center;font-size:1.6em' }),
+      h('input', { class: 'field', name: 'code', 'aria-label': '방 코드', inputmode: 'numeric', maxlength: 4, placeholder: '예) 1234', autocomplete: 'off', spellcheck: 'false', style: 'text-align:center;font-size:1.6em' }),
       h('button', { class: 'btn block', type: 'submit' }, '입장하기')),
   );
   throw new Error('no code');
@@ -47,6 +47,8 @@ conn = connectRoom({
     if (m.code === 'BAD_TOKEN') { store.del(PLAYER_KEY); playerToken = null; return; }
     if (m.code === 'BAD_HOST_TOKEN') return;
     if (['NO_ROOM', 'EXPIRED', 'KICKED'].includes(m.code)) return;
+    // 닉네임 입력 화면에서 난 오류는 입력칸 바로 아래에 보여 주고 그쪽으로 포커스를 옮긴다
+    if (!view?.me && JOIN_ERRORS.has(m.code)) return showNickError(m.message);
     toast(m.message);
   },
   onFatal: (why) => {
@@ -65,6 +67,14 @@ conn = connectRoom({
 });
 
 const send = (o) => conn.send(o);
+const JOIN_ERRORS = new Set(['NAME_EMPTY', 'NAME_TOO_LONG', 'NAME_TAKEN', 'ROOM_FULL', 'GAME_OVER']);
+
+function showNickError(msg) {
+  const err = document.getElementById('nick-err');
+  const input = document.getElementById('nick');
+  if (err) err.textContent = msg;
+  if (input) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+}
 
 function render() {
   const v = view;
@@ -83,6 +93,7 @@ function render() {
     return;
   }
   renderKey = key;
+  announce({ lobby: '대기실에 들어왔어요', writing: '답 쓰기가 시작됐어요', guessing: `${(v.round?.index ?? 0) + 1}번째 문제, 투표가 시작됐어요`, reveal: '정답이 공개됐어요', final: '어워드가 시작됐어요' }[v.phase] ?? '');
   clearBar();
 
   if (!v.me) return mount(app, joinScreen(v));
@@ -99,16 +110,17 @@ const filledCount = (v) => v.questions.filter((q) => (drafts[q.id] ?? '').trim()
 // ───────────── 화면들 ─────────────
 function joinScreen(v) {
   if (v.phase === 'final') return h('div', { class: 'card center' }, h('p', null, '이미 끝난 게임이에요. 다음에 또 만나요.'));
-  const input = h('input', { class: 'field', maxlength: v.limits.nameMax, placeholder: '닉네임 (예: 민수)', autocomplete: 'off', style: 'font-size:1.3em;text-align:center' });
+  const input = h('input', { class: 'field', id: 'nick', name: 'nickname', maxlength: v.limits.nameMax, placeholder: '닉네임 (예: 민수)', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'nick-err', style: 'font-size:1.3em;text-align:center' });
+  input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); const e = document.getElementById('nick-err'); if (e) e.textContent = ''; });
   const go = (e) => {
     e?.preventDefault();
     const name = input.value.trim();
-    if (!name) return toast('닉네임을 입력해 주세요.');
+    if (!name) return showNickError('닉네임을 입력해 주세요.');
     send({ t: 'join', name });
   };
   return [
     h('div', { class: 'center', style: 'margin-top:8vh' }, logo(), h('h1', { style: 'margin-top:12px' }, '누구일까?'), h('p', { class: 'muted', id: 'joincount' }, `방 ${v.code} · 지금 ${v.players.length}명`)),
-    h('form', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px', onsubmit: go }, h('label', null, '이름 대신 쓸 닉네임을 알려 주세요'), input, h('button', { class: 'btn block', type: 'submit' }, '들어가기')),
+    h('form', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px', onsubmit: go }, h('label', { for: 'nick' }, '이름 대신 쓸 닉네임을 알려 주세요'), input, h('p', { id: 'nick-err', class: 'field-err', role: 'alert' }), h('button', { class: 'btn block', type: 'submit' }, '들어가기')),
     h('p', { class: 'muted center' }, '로그인 없이 닉네임만 써요. 게임이 끝나면 모두 지워져요.'),
   ];
 }
