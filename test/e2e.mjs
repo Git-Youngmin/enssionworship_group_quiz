@@ -114,6 +114,22 @@ assert.equal(host.view.phase, 'lobby');
 fake.ws.close();
 ok('참가자·가짜 토큰의 진행 조작 거절');
 
+// ───────────── 2-2. 대기실에서 질문·시간 바꾸기 ─────────────
+{
+  const original = host.view.questions.map((q) => ({ id: q.id, text: q.text, level: q.level }));
+  host.send({ t: 'updateSettings', questions: [{ text: '시험용 질문 하나' }, original[0]], writeSecondsPerQuestion: 40, guessSeconds: 20 });
+  await host.waitFor((v) => v.questions.length === 2 && v.questions[0].text === '시험용 질문 하나' && v.settings.writeSecondsPerQuestion === 40 && v.settings.guessSeconds === 20, '질문 바꾸기 반영');
+  await players[0].waitFor((v) => v.questions.length === 2, '참가자 화면 데이터에도 반영');
+  host.errors.length = 0;
+  host.send({ t: 'updateSettings', questions: [] }); // 질문이 하나도 없는 구성은 거절
+  await sleep(250);
+  assert.equal(host.errors.at(-1)?.code, 'BAD_QUESTIONS');
+  assert.equal(host.view.questions.length, 2, '거절되면 이전 질문이 그대로');
+  host.send({ t: 'updateSettings', questions: original, writeSecondsPerQuestion: 60, guessSeconds: 30 }); // 원래대로
+  await host.waitFor((v) => v.questions.length === 4 && v.settings.writeSecondsPerQuestion === 60 && v.settings.guessSeconds === 30, '원래대로');
+  ok('대기실에서 질문·시간 바꾸기 (참가자 데이터에 반영, 잘못된 구성은 거절)');
+}
+
 // ───────────── 3. 새로고침 후 복귀 ─────────────
 const old = players[1];
 const savedToken = old.playerToken;

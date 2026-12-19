@@ -31,13 +31,16 @@ const ANSWERS = {
   const watch = (page, label) => page.on('pageerror', (e) => problems.push(`${label}: 화면 오류 ${e.message}`));
   watch(host, '진행자');
   phones.forEach((p, i) => watch(p, `폰${i + 1}`));
-  const shot = async (page, name, extra = 0) => {
+  const shot = async (page, name, extra = 0, opts = {}) => {
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => window.scrollTo(0, 0));
     await sleep(350 + extra); // 애니메이션 끝나길 잠깐 기다림
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (over > 0) problems.push(`${name}: 가로 스크롤 ${over}px`);
-    await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+    // 전체 화면 캡처에서는 하단에 고정된 조작 막대가 중간에 찍히므로 잠깐 숨긴다
+    if (opts.full) await page.evaluate(() => document.querySelector('.controls')?.style.setProperty('display', 'none'));
+    await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: !!opts.full });
+    if (opts.full) await page.evaluate(() => document.querySelector('.controls')?.style.removeProperty('display'));
     console.log('  saved', name);
   };
 
@@ -63,6 +66,11 @@ const ANSWERS = {
   }
   await host.getByText('입장한 사람 4명').waitFor();
   await shot(host, '03-host-lobby');
+  // 대기실에서 질문·시간 바꾸기
+  await host.getByRole('button', { name: '질문·시간 바꾸기' }).click();
+  await host.getByRole('heading', { name: '질문·시간 바꾸기' }).waitFor();
+  await shot(host, '18-host-edit-questions', 0, { full: true });
+  await host.getByRole('button', { name: '취소' }).click();
   await shot(phones[0], '04-play-lobby');
 
   // 큰 화면 없이 진행자가 폰 하나로 진행하는 경우의 화면
@@ -72,6 +80,9 @@ const ANSWERS = {
   await hp.getByRole('button', { name: '방 만들기' }).click();
   await hp.locator('.code').waitFor();
   await shot(hp, '17-host-phone-lobby');
+  await hp.getByRole('button', { name: '질문·시간 바꾸기' }).click();
+  await hp.getByRole('heading', { name: '질문·시간 바꾸기' }).waitFor();
+  await shot(hp, '19-host-phone-edit-questions', 0, { full: true });
   await hpCtx.close();
 
   // 3) 시작 → 답 쓰기
