@@ -1,5 +1,6 @@
 // 진행자 화면: 방 만들기 → 큰 화면(QR·질문·익명 답·정답 공개) + 하단 조작 패널
 import { h, mount, toast, store, qrSvg, inviteButtons, joinUrl, connectRoom, statusBanner, syncClock, timerEl, announce, nameTags, tallyView, awardsView, finaleTitle, recapView, controlsBar, clearBar, slip, stamp, voteDots, logo, icon, FATAL_TEXT } from './common.js';
+import { keepAwake, soundToggle, playStamp, playFanfare } from './extras.js';
 
 const app = document.getElementById('app');
 const HOST_KEY = 'jinquiz.host';
@@ -18,6 +19,7 @@ let view = null;
 let renderKey = '';
 let suspenseUntil = 0; // 정답 공개 전 뜸 들이는 시간의 끝
 let notice = '';
+let playedKey = ''; // 같은 장면에서 소리가 두 번 나지 않게
 let editing = false; // 대기실에서 질문·시간을 바꾸는 중
 let editForm = null;
 let membersOpen = false; // 게임 중 '참가자 관리'를 펼쳐 둔 상태
@@ -104,6 +106,7 @@ function questionForm(presets, init, onChange) {
 // ───────────── 방 만들기 ─────────────
 async function setupScreen() {
   clearBar();
+  keepAwake(false);
   editing = false;
   editForm = null;
   mount(app, h('p', { class: 'center muted', style: 'margin-top:20vh' }, '질문 목록을 불러오는 중…'));
@@ -140,6 +143,7 @@ async function setupScreen() {
 // ───────────── 방 연결 ─────────────
 function enterRoom({ code, hostToken }) {
   notice = '';
+  keepAwake(true); // 진행 중에 화면이 꺼지지 않게
   conn = connectRoom({
     code,
     hello: () => ({ hostToken }),
@@ -192,7 +196,15 @@ function render() {
   if (key !== renderKey) announce({ lobby: '대기실입니다', writing: '답 쓰기가 시작됐어요', guessing: `${(v.round?.index ?? 0) + 1}번째 문제, 투표가 시작됐어요`, reveal: '정답이 공개됐어요', final: '어워드가 시작됐어요' }[v.phase] ?? '');
   renderKey = key;
   const screens = { lobby: lobbyScreen, writing: writingScreen, guessing: guessingScreen, reveal: revealScreen, final: finalScreen };
-  mount(app, screens[v.phase](v));
+  mount(app, soundToggle(), screens[v.phase](v));
+  playSceneSound(v);
+}
+
+function playSceneSound(v) {
+  const scene = v.phase === 'reveal' && suspenseUntil <= Date.now() ? `stamp${v.round.index}` : v.phase === 'final' ? 'final' : '';
+  if (scene && scene !== playedKey) (v.phase === 'final' ? playFanfare : playStamp)();
+  if (scene) playedKey = scene;
+  else if (v.phase === 'lobby') playedKey = '';
 }
 
 function phoneControlLink() {

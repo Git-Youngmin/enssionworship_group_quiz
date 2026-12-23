@@ -68,6 +68,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .btn.ghost { background: transparent; color: var(--ink); box-shadow: none; }
 .btn.ghost:active { background: var(--kraft-soft); }
 .btn.block { width: 100%; }
+.btn.sound { align-self: flex-end; min-height: 44px; padding: 6px 14px; font-size: 0.85em; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 
 /* 입력 */

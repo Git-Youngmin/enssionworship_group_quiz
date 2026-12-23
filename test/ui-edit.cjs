@@ -28,6 +28,17 @@ const log = (ok, m) => { console.log(`${ok ? '✓' : '✗'} ${m}`); if (!ok) pro
 
   // ── 1. 질문 바꾸기 ──
   const hostCtx = await mk(1280, 1000);
+  // 앱이 화면 꺼짐 방지를 요청하는지, 효과음을 만드는지 세어 본다
+  await hostCtx.addInitScript(() => {
+    window.__wake = 0;
+    window.__osc = 0;
+    if (navigator.wakeLock) {
+      const request = navigator.wakeLock.request.bind(navigator.wakeLock);
+      navigator.wakeLock.request = (type) => { window.__wake += 1; return request(type); };
+    }
+    const create = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () { window.__osc += 1; return create.call(this); };
+  });
   const { host, code } = await createRoom(hostCtx);
   log((await host.getByText('1. 요즘 가장 많이 쓰는 앱은?').count()) === 1 && (await host.getByText('답 쓰기 문항당 60초 · 투표 문제당 30초').count()) === 1, '대기실에 질문 4개와 시간이 보임');
   await host.getByRole('button', { name: '질문·시간 바꾸기' }).click();
@@ -101,6 +112,14 @@ const log = (ok, m) => { console.log(`${ok ? '✓' : '✗'} ${m}`); if (!ok) pro
   await voter.locator('.cand.sel').waitFor();
   const painted = await voter.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.cand.sel'), '::before').transform).a);
   log(painted < 1, `고른 직후 형광펜이 칠해지는 중 (진행 ${painted.toFixed(2)})`);
+
+  // 효과음 버튼과 화면 꺼짐 방지
+  const sound = host.getByRole('button', { name: /효과음/ });
+  log((await sound.getAttribute('aria-pressed')) === 'false', '효과음은 기본으로 꺼져 있음');
+  await sound.click();
+  log((await sound.getAttribute('aria-pressed')) === 'true' && (await sound.textContent()).includes('켜짐'), '누르면 효과음이 켜짐');
+  log((await host.evaluate(() => window.__osc)) > 0, '효과음을 켜면 실제로 소리를 만듦');
+  log((await host.evaluate(() => window.__wake)) > 0, '진행자 화면이 화면 꺼짐 방지를 요청함');
 
   // ── 2. 취소, 방 닫고 새로 만들기 ──
   const host2Ctx = await mk(1280, 1000);

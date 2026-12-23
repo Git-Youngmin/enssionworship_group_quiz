@@ -1,5 +1,6 @@
 // 참가자(폰) 화면: 닉네임 → 답 쓰기 → 투표 → 결과
 import { h, mount, toast, store, connectRoom, statusBanner, syncClock, timerEl, announce, nameTags, tallyView, awardsView, finaleTitle, recapView, controlsBar, clearBar, remainingMs, slip, stamp, voteDots, logo, icon, FATAL_TEXT } from './common.js';
+import { keepAwake } from './extras.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -137,6 +138,7 @@ function render() {
 
   if (!v.me) return mount(app, joinScreen(v));
   const screens = { lobby: lobbyScreen, writing: writingScreen, guessing: guessingScreen, reveal: revealScreen, final: finalScreen };
+  keepAwake(v.isHost && v.phase !== 'final'); // 폰 하나로 진행하는 진행자의 화면이 꺼지지 않게
   if (v.isHost) document.body.append(controlsBar(v, send)); // 먼저 만들어야 아래 여백(--bar)이 맞춰진다
   mount(app, screens[v.phase](v));
   if (v.isHost) {

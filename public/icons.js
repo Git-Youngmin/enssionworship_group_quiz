@@ -10,6 +10,8 @@ const PATHS = {
   bubble: '<path d="M4 5h16v11h-9l-4 4v-4H4z"/><path d="M12 8.5v3"/><path d="M12 13.5h.01"/>',
   trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4"/><path d="M17 6h3a3 3 0 0 1-3 4"/><path d="M12 14v4"/><path d="M8.5 20h7"/>',
   // 상태·동작
+  speaker: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a9 9 0 0 1 0 12"/>',
+  mute: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9.5l5 5"/><path d="M21.5 9.5l-5 5"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   hourglass: '<path d="M7 3h10"/><path d="M7 21h10"/><path d="M8 3v3.5c0 2 2 3 4 5.5-2 2.5-4 3.5-4 5.5V21"/><path d="M16 3v3.5c0 2-2 3-4 5.5 2 2.5 4 3.5 4 5.5V21"/>',
