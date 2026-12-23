@@ -124,7 +124,7 @@ textarea.field { min-height: 76px; resize: none; line-height: 1.5; }
 .cand:active { transform: scale(0.98); }
 
 /* ── 정답 공개: 이름 도장이 쾅 ── */
-.stamp-row { display: flex; justify-content: center; margin-top: -22px; position: relative; z-index: 2; }
+.stamp-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: -22px; position: relative; z-index: 2; }
 .stamp {
   display: inline-block; padding: 6px 28px 8px; border: 5px double var(--stamp); border-radius: 10px; color: var(--stamp);
   font-size: 2.6em; line-height: 1.2; letter-spacing: 0.06em; background: rgba(255, 253, 248, 0.7); -webkit-text-stroke: 1.2px var(--stamp);
@@ -158,6 +158,7 @@ textarea.field { min-height: 76px; resize: none; line-height: 1.5; }
 .nametag .nm { padding: 8px 6px 10px; font-size: 1.15em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nametag.todo .band { background: var(--kraft); color: var(--ink); }
 .nametag.off { opacity: 0.5; }
+button.nametag { padding: 0; font-size: inherit; line-height: inherit; cursor: pointer; }
 .nametag.me { outline: 3px solid var(--ink); outline-offset: 2px; }
 .nametag.new { animation: stick 0.45s cubic-bezier(0.2, 1.5, 0.5, 1) both; }
 @keyframes stick { from { transform: rotate(var(--r, 0deg)) scale(1.5) translateY(-12px); opacity: 0; } to { transform: rotate(var(--r, 0deg)) scale(1); opacity: 1; } }

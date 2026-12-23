@@ -248,13 +248,14 @@ function revealScreen(v) {
     h('span', { class: 'step' }, `${r.index + 1} / ${r.total}번째 정답`),
     h('div', { class: 'q' }, r.questionText),
     slip(r.answerText, { compact: true }),
-    stamp(r.author.name),
+    stamp(r.authors),
+    r.authors.length > 1 && h('p', { class: 'center' }, `같은 답을 쓴 사람이 ${r.authors.length}명이에요!`),
     !mine && (r.myCorrect
       ? h('div', { class: 'verdict' }, icon('check', { size: 26 }), '맞혔어요!')
       : h('div', { class: 'verdict no' }, '아쉬워요, 다음엔 맞힐 수 있어요')),
     h('div', { class: 'card' }, tallyView(r)),
     r.correctVoters.length > 0 && h('p', { class: 'center muted' }, `맞힌 사람: ${r.correctVoters.join(', ')}`),
-    h('div', { class: 'say' }, icon('mic', { size: 26 }), mine ? '한마디 해 주세요! 이 답에 얽힌 이야기가 있나요?' : `${r.author.name}님의 한마디를 들어 볼까요?`),
+    h('div', { class: 'say' }, icon('mic', { size: 26 }), mine ? '한마디 해 주세요! 이 답에 얽힌 이야기가 있나요?' : `${r.authors.map((a) => `${a.name}님`).join(', ')}의 한마디를 들어 볼까요?`),
     h('p', { class: 'muted center' }, '진행자가 다음으로 넘길 때까지 기다려 주세요'),
   ];
 }

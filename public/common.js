@@ -215,7 +215,7 @@ export function slip(text, { compact = false } = {}) {
 }
 
 /** 정답 공개 도장 */
-export const stamp = (name) => h('div', { class: 'stamp-row' }, h('div', { class: 'stamp' }, name));
+export const stamp = (authors) => h('div', { class: 'stamp-row' }, authors.map((a) => h('div', { class: 'stamp' }, a.name)));
 
 /** 투표 현황: 누가 했는지는 숨기고 몇 명 했는지만 점으로 보여 준다 (익명성) */
 export function voteDots(voted, total) {
@@ -230,11 +230,13 @@ let tagsStarted = false;
 const TILT = [-2.2, 1.4, -1, 2, -1.6, 0.8];
 
 /** 입장 현황 이름표. showDone 이면 답 쓰기 제출 현황 */
-export function nameTags(view, { showDone = false } = {}) {
+export function nameTags(view, { showDone = false, onPick } = {}) {
   const tags = view.players.map((p, i) => {
     const isNew = tagsStarted && !seenTags.has(p.id);
     const band = showDone ? (p.done ? '제출 완료' : '작성 중') : '나는';
-    return h('div', { class: `nametag${showDone && !p.done ? ' todo' : ''}${p.connected ? '' : ' off'}${view.me?.id === p.id ? ' me' : ''}${isNew ? ' new' : ''}`, style: `--r:${TILT[i % TILT.length]}deg` },
+    // onPick 이 있으면(진행자) 이름표를 눌러 내보낼 수 있다
+    const pick = onPick ? { type: 'button', onclick: () => onPick(p), 'aria-label': `${p.name} 내보내기` } : {};
+    return h(onPick ? 'button' : 'div', { class: `nametag${showDone && !p.done ? ' todo' : ''}${p.connected ? '' : ' off'}${view.me?.id === p.id ? ' me' : ''}${isNew ? ' new' : ''}`, style: `--r:${TILT[i % TILT.length]}deg`, ...pick },
       h('div', { class: 'band' }, band), h('div', { class: 'nm' }, p.name));
   });
   view.players.forEach((p) => seenTags.add(p.id));
@@ -250,7 +252,7 @@ export function tallyView(round) {
     round.tally.map((t) =>
       h(
         'div',
-        { class: `tally-row${t.id === round.author.id ? ' win' : ''}` },
+        { class: `tally-row${round.authors.some((a) => a.id === t.id) ? ' win' : ''}` },
         h('span', { class: 'nm' }, t.name),
         h('div', { class: 'tb' }, h('i', { style: `width:${(t.count / max) * 100}%` })),
         h('span', null, `${t.count}`),
@@ -296,9 +298,10 @@ export function controlsBar(view, send, { onCloseRoom } = {}) {
   let hint = '';
   switch (view.phase) {
     case 'lobby': {
-      const enough = view.players.length >= 2;
+      const min = view.limits.minPlayers ?? 3;
+      const enough = view.players.length >= min;
       btns.push(b('시작하기', () => send({ t: 'start' }), '', !enough));
-      if (!enough) hint = '2명 이상 들어오면 시작할 수 있어요';
+      if (!enough) hint = `${min}명 이상 들어오면 시작할 수 있어요`;
       break;
     }
     case 'writing':

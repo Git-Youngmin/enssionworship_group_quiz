@@ -231,7 +231,7 @@ for (let round = 0; round < 4; round++) {
   const target = players[mineIdx].playerId;
   players.forEach((p, i) => i !== mineIdx && p.send({ t: 'vote', roundIndex: round, targetId: target }));
   await host.waitFor((v) => v.phase === 'reveal', `reveal ${round}`);
-  assert.equal(host.view.round.author.id, target);
+  assert.equal(host.view.round.authors[0].id, target);
   assert.equal(host.view.round.correctVoters.length, 3);
   host.send({ t: 'next' });
 }
@@ -258,22 +258,33 @@ ok('어워드 표시');
 // ───────────── 5. 타이머(alarm) ─────────────
 const room2 = await createRoom({
   questions: [{ id: 'a', text: '타이머 시험 질문' }],
-  settings: { writeSecondsPerQuestion: 20, guessSeconds: 10 },
+  settings: { writeSecondsPerQuestion: 20, guessSeconds: 10, roundCount: 'all' },
 });
 const h2 = await connect(room2.code, 'h2', { hostToken: room2.hostToken });
 const a = await connect(room2.code, 'a', {});
 const b = await connect(room2.code, 'b', {});
 a.send({ t: 'join', name: 'A' });
 b.send({ t: 'join', name: 'B' });
-await h2.waitFor((v) => v.players.length === 2, '입장');
+const c3 = await connect(room2.code, 'c', {});
+c3.send({ t: 'join', name: 'C' });
+await h2.waitFor((v) => v.players.length === 3, '입장');
 h2.send({ t: 'start' });
 await a.waitFor((v) => v.phase === 'writing', 'writing');
-a.send({ t: 'submitAnswers', answers: { a: '시간이 지나면 넘어감' } }); // B 는 제출 안 함
+a.send({ t: 'submitAnswers', answers: { a: '시간이 지나면 넘어감' } });
+b.send({ t: 'saveDraft', answers: { a: '제출은 안 누른 답' } }); // B 는 임시 저장만 하고 제출하지 않음
 const t0 = Date.now();
 await a.waitFor((v) => v.phase === 'guessing', 'alarm → guessing', 30000);
 const sec = (Date.now() - t0) / 1000;
 assert.ok(sec > 15 && sec < 25, `writing 20초 마감에 맞춰 넘어가야 함 (${sec.toFixed(1)}초)`);
 ok(`alarm: 제한 시간(20초) 후 자동으로 투표 단계 (${sec.toFixed(1)}초)`);
+assert.equal(a.view.round.total, 2, '제출을 안 누른 답도 문제에 들어감');
+ok('임시 저장만 한 답도 마감되면 게임에 반영');
+const cId = c3.playerId;
+h2.send({ t: 'kick', playerId: cId });
+await h2.waitFor((v) => v.players.length === 2, '게임 중 내보내기');
+await sleep(500);
+assert.ok(c3.errors.some((e) => e.code === 'KICKED'));
+ok('게임 중에도 진행자가 내보낼 수 있음');
 await a.waitFor((v) => v.phase === 'reveal', 'alarm → reveal', 20000);
 ok('alarm: 투표 제한 시간(10초) 후 자동으로 정답 공개');
 

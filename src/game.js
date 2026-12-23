@@ -13,7 +13,7 @@ export const LIMITS = Object.freeze({
   QUESTION_MAX: 60, // 직접 추가하는 질문 최대 글자 수
   MIN_QUESTIONS: 1,
   MAX_QUESTIONS: 5,
-  MIN_PLAYERS_TO_START: 2,
+  MIN_PLAYERS_TO_START: 3, // 2명이면 후보가 한 명뿐이라 게임이 되지 않는다
   MAX_ROUNDS: 12,
   WRITE_SECONDS: [20, 300], // 문항당 쓰기 시간 범위
   GUESS_SECONDS: [10, 120], // 투표 시간 범위
@@ -105,7 +105,7 @@ export function createRoom({ code, hostToken, questions, now, settings = {} }) {
     lastActivity: now,
     expireAt: now + TTL.IDLE_MS,
     deadline: null,
-    settings: { ...DEFAULTS, ...pickSettings(settings) },
+    settings: { ...DEFAULTS, ...Object.fromEntries(Object.entries(pickSettings(settings)).filter(([k, v]) => validSetting(k, v))) },
     questions: qs,
     players: [], // {id, name, token, connected, joinedAt}
     answers: {}, // writing 단계에서만 사용: {playerId: {qid: text}}
@@ -147,6 +147,26 @@ function pickSettings(s) {
 function inRange(n, [lo, hi]) {
   return Number.isInteger(n) && n >= lo && n <= hi;
 }
+
+// roundCount: null = 질문 수만큼, 'all' = 답을 낸 사람 수만큼, 숫자 = 그 수만큼
+function validSetting(key, value) {
+  if (key === 'writeSecondsPerQuestion') return inRange(value, LIMITS.WRITE_SECONDS);
+  if (key === 'guessSeconds') return inRange(value, LIMITS.GUESS_SECONDS);
+  return value === null || value === 'all' || inRange(value, [1, LIMITS.MAX_ROUNDS]);
+}
+
+// 같은 답인지 비교하는 키 (띄어쓰기·문장부호·대소문자 무시)
+export function answerKey(text) {
+  const t = cleanText(text);
+  return t.toLowerCase().replace(/[\s.,!?~…·'"“”‘’()\-]/g, '') || t;
+}
+
+// 한 답을 여러 명이 썼으면 모두 작성자다. (배포 전에 만들어진 방은 authorId 하나만 있다)
+const authorsOf = (r) => r.authorIds ?? [r.authorId];
+const authorNamesOf = (r) => r.authorNames ?? [r.authorName];
+
+// 내보낸 사람도 이미 만들어진 문제에는 남아 있으므로 이름을 기억해 둔다
+const nameOfId = (state, id) => state.players.find((p) => p.id === id)?.name ?? state.gone?.[id] ?? '?';
 
 // ───────────────────────── 조회 도우미 ─────────────────────────
 
@@ -251,11 +271,7 @@ const HANDLERS = {
       s.questions = qs;
     }
     const st = pickSettings(a);
-    if (st.writeSecondsPerQuestion !== undefined && !inRange(st.writeSecondsPerQuestion, LIMITS.WRITE_SECONDS))
-      return fail('BAD_SETTINGS');
-    if (st.guessSeconds !== undefined && !inRange(st.guessSeconds, LIMITS.GUESS_SECONDS)) return fail('BAD_SETTINGS');
-    if (st.roundCount !== undefined && st.roundCount !== null && !inRange(st.roundCount, [1, LIMITS.MAX_ROUNDS]))
-      return fail('BAD_SETTINGS');
+    if (!Object.entries(st).every(([k, v]) => v === undefined || validSetting(k, v))) return fail('BAD_SETTINGS');
     Object.assign(s.settings, st);
   },
 
@@ -290,15 +306,14 @@ const HANDLERS = {
     const p = findPlayer(s, a.playerId);
     if (!p) return fail('NOT_PLAYER');
     const round = currentRound(s);
-    if (round.authorId === p.id) return fail('OWN_ANSWER');
+    if (authorsOf(round).includes(p.id)) return fail('OWN_ANSWER');
     if (a.targetId === p.id || !s.answerers.includes(a.targetId)) return fail('BAD_TARGET');
     round.votes[p.id] = a.targetId; // 바꾸면 덮어씀
     // 작성자를 뺀 모든 참가자가 투표하면 바로 공개.
     // 접속이 끊긴 사람을 기다리지 않게 하면 편하지만, 그러면 "기다리는 사람 수"가 작성자에 따라 달라져
     // 투표 수와 접속 표시만으로 "작성자가 끊긴 사람 중에 있다"를 추리할 수 있게 된다.
-    // 익명성이 우선이라 접속 여부는 조건에 넣지 않는다. 막히면 진행자가 "바로 공개"를 누른다.
-    const voters = s.players.filter((x) => x.id !== round.authorId);
-    if (voters.every((x) => round.votes[x.id] !== undefined)) endGuessing(s);
+    // 익명성이 우선이라 접속 여부는 조건에 넣지 않는다. 막히면 진행자가 "바로 공개"를 누르거나 내보낸다.
+    revealIfAllVoted(s);
   },
 
   // 알람(타이머 마감) 처리. 마감 전이면 아무 일도 하지 않는다.
@@ -328,13 +343,24 @@ const HANDLERS = {
     else toFinal(s, now);
   },
 
-  kick(s, a) {
-    if (s.phase !== PHASE.LOBBY && s.phase !== PHASE.WRITING) return fail('WRONG_PHASE');
+  kick(s, a, now, rng) {
+    if (s.phase === PHASE.FINAL) return fail('WRONG_PHASE');
     const idx = s.players.findIndex((p) => p.id === a.playerId);
     if (idx < 0) return fail('BAD_PLAYER');
-    s.players.splice(idx, 1);
+    const [gone] = s.players.splice(idx, 1);
     delete s.answers[a.playerId];
     delete s.done[a.playerId];
+    if (s.phase === PHASE.WRITING) {
+      // 남은 사람이 모두 제출한 상태면 바로 다음 단계로
+      if (Object.keys(s.done).length > 0 && s.players.every((x) => !x.connected || s.done[x.id])) endWriting(s, now, rng);
+    } else if (s.phase !== PHASE.LOBBY) {
+      // 이미 만들어진 문제에는 그 사람의 답이 남는다. 후보 목록은 그대로 둔다(빼면 작성자가 추측된다)
+      (s.gone ??= {})[gone.id] = gone.name;
+      if (s.phase === PHASE.GUESSING) {
+        delete currentRound(s).votes[gone.id];
+        revealIfAllVoted(s);
+      }
+    }
     return { result: { kicked: a.playerId } };
   },
 
@@ -370,38 +396,55 @@ function endWriting(s, now, rng) {
   else startGuessing(s, 0, now);
 }
 
+/** 작성자를 뺀 모든 참가자가 투표했으면 공개 */
+function revealIfAllVoted(s) {
+  const round = currentRound(s);
+  if (Object.keys(round.votes).length === 0) return;
+  const authors = authorsOf(round);
+  if (s.players.filter((x) => !authors.includes(x.id)).every((x) => round.votes[x.id] !== undefined)) endGuessing(s);
+}
+
 /**
  * 공개할 답 고르기.
+ * - 같은 질문에 같은 답을 쓴 사람이 여럿이면 하나로 묶고 모두 작성자로 인정
  * - 라운드 i 는 질문 i % Q 를 우선 사용
  * - 아직 덜 뽑힌 작성자를 우선 (여러 사람이 골고루 주인공이 되게), 동점은 무작위
  */
 export function buildRounds(s, rng) {
-  const pool = []; // {qid, authorId, text}
-  for (const p of s.players) {
-    for (const q of s.questions) {
+  const pool = []; // {qid, text, authorIds}
+  for (const q of s.questions) {
+    const byKey = new Map();
+    for (const p of s.players) {
       const text = s.answers[p.id]?.[q.id];
-      if (text) pool.push({ qid: q.id, authorId: p.id, text });
+      if (!text) continue;
+      const key = answerKey(text);
+      if (!byKey.has(key)) byKey.set(key, { qid: q.id, text, authorIds: [] });
+      byKey.get(key).authorIds.push(p.id);
     }
+    pool.push(...byKey.values());
   }
-  const want = Math.min(s.settings.roundCount ?? s.questions.length, LIMITS.MAX_ROUNDS, pool.length);
+  const writers = new Set(pool.flatMap((x) => x.authorIds)).size;
+  const { roundCount } = s.settings;
+  const asked = roundCount === 'all' ? Math.max(writers, s.questions.length) : (roundCount ?? s.questions.length);
+  const want = Math.min(asked, LIMITS.MAX_ROUNDS, pool.length);
   const featured = {};
   const rounds = [];
+  const timesFeatured = (x) => Math.max(...x.authorIds.map((id) => featured[id] ?? 0));
   for (let i = 0; i < want; i++) {
     const q = s.questions[i % s.questions.length];
     let cands = pool.filter((x) => x.qid === q.id);
     if (cands.length === 0) cands = pool;
-    const minCount = Math.min(...cands.map((x) => featured[x.authorId] ?? 0));
-    cands = cands.filter((x) => (featured[x.authorId] ?? 0) === minCount);
+    const minCount = Math.min(...cands.map(timesFeatured));
+    cands = cands.filter((x) => timesFeatured(x) === minCount);
     const pick = cands[Math.floor(rng() * cands.length)];
     pool.splice(pool.indexOf(pick), 1);
-    featured[pick.authorId] = minCount + 1;
-    const qq = s.questions.find((x) => x.id === pick.qid);
+    for (const id of pick.authorIds) featured[id] = (featured[id] ?? 0) + 1;
     rounds.push({
       qid: pick.qid,
-      questionText: qq.text,
+      questionText: s.questions.find((x) => x.id === pick.qid).text,
       text: pick.text,
-      authorId: pick.authorId,
-      authorName: findPlayer(s, pick.authorId).name,
+      authorIds: pick.authorIds,
+      authorNames: pick.authorIds.map((id) => findPlayer(s, id).name),
       votes: {},
       revealed: false,
     });
@@ -440,18 +483,18 @@ export function computeStats(state) {
   for (const p of state.players) get(p.id);
   for (const r of state.rounds) {
     if (!r.revealed) continue;
-    const author = get(r.authorId);
-    author.featured += 1;
+    const authors = authorsOf(r);
+    for (const id of authors) get(id).featured += 1;
     for (const [voterId, targetId] of Object.entries(r.votes)) {
       const v = get(voterId);
       v.guesses += 1;
-      if (targetId === r.authorId) {
-        v.correct += 1;
-        author.caughtVotes += 1;
-      } else {
-        get(targetId).wrongVotesOnMe += 1;
+      const hit = authors.includes(targetId);
+      if (hit) v.correct += 1;
+      else get(targetId).wrongVotesOnMe += 1;
+      for (const id of authors) {
+        get(id).votesOnMe += 1;
+        if (hit) get(id).caughtVotes += 1;
       }
-      author.votesOnMe += 1;
     }
   }
   return per;
@@ -460,8 +503,8 @@ export function computeStats(state) {
 /** 어워드 목록. 순위표 대신 "수상" 위주로 보여 준다. */
 export function computeAwards(state) {
   const stats = computeStats(state);
-  const nameOf = (id) => findPlayer(state, id)?.name ?? state.rounds.find((r) => r.authorId === id)?.authorName ?? '?';
-  const ids = Object.keys(stats);
+  const nameOf = (id) => nameOfId(state, id);
+  const ids = Object.keys(stats).filter((id) => findPlayer(state, id)); // 내보낸 사람은 어워드에서 뺀다
   const awards = [];
   const best = (list, score, pickMax) => {
     if (list.length === 0) return [];
@@ -536,7 +579,7 @@ export function viewFor(state, viewer = {}, now = Date.now()) {
     isHost: !!viewer.isHost,
     me: me ? { id: me.id, name: me.name } : null,
     settings: { ...state.settings },
-    limits: { nameMax: LIMITS.NAME_MAX, answerMax: LIMITS.ANSWER_MAX, maxPlayers: LIMITS.MAX_PLAYERS },
+    limits: { nameMax: LIMITS.NAME_MAX, answerMax: LIMITS.ANSWER_MAX, maxPlayers: LIMITS.MAX_PLAYERS, minPlayers: LIMITS.MIN_PLAYERS_TO_START },
     questions: state.questions.map((q) => ({ id: q.id, text: q.text, level: q.level })),
     players: state.players.map((p) => ({
       id: p.id,
@@ -563,26 +606,27 @@ export function viewFor(state, viewer = {}, now = Date.now()) {
       questionText: r.questionText,
       answerText: r.text,
       // 후보: 답을 낸 사람 전체(나 제외). 작성자와 무관하게 모두에게 같은 목록.
-      candidates: state.answerers.filter((id) => !me || id !== me.id).map((id) => ({ id, name: findPlayer(state, id)?.name ?? '?' })),
+      candidates: state.answerers.filter((id) => !me || id !== me.id).map((id) => ({ id, name: nameOfId(state, id) })),
       votedCount: Object.keys(r.votes).length,
       // 분모는 "참가자 수 - 1"로 고정 (작성자가 누군지와 무관한 값)
       voterTotal: Math.max(0, state.players.length - 1),
       myVote: me ? (r.votes[me.id] ?? null) : null,
       // 본인에게만: "이건 내 답이에요" (다른 사람 화면에는 들어가지 않음)
-      isMine: !!me && r.authorId === me.id,
+      isMine: !!me && authorsOf(r).includes(me.id),
     };
     if (r.revealed) {
       const tally = {};
       for (const t of Object.values(r.votes)) tally[t] = (tally[t] ?? 0) + 1;
-      round.author = { id: r.authorId, name: r.authorName };
+      const authors = authorsOf(r);
+      round.authors = authorNamesOf(r).map((name, i) => ({ id: authors[i], name }));
       round.tally = state.answerers
-        .map((id) => ({ id, name: findPlayer(state, id)?.name ?? '?', count: tally[id] ?? 0 }))
-        .filter((x) => x.count > 0 || x.id === r.authorId)
+        .map((id) => ({ id, name: nameOfId(state, id), count: tally[id] ?? 0 }))
+        .filter((x) => x.count > 0 || authors.includes(x.id))
         .sort((x, y) => y.count - x.count);
       round.correctVoters = Object.entries(r.votes)
-        .filter(([, t]) => t === r.authorId)
-        .map(([vid]) => findPlayer(state, vid)?.name ?? '?');
-      round.myCorrect = me ? r.votes[me.id] === r.authorId : null;
+        .filter(([, t]) => authors.includes(t))
+        .map(([vid]) => nameOfId(state, vid));
+      round.myCorrect = me ? authors.includes(r.votes[me.id]) : null;
     }
     v.round = round;
   }
@@ -593,7 +637,7 @@ export function viewFor(state, viewer = {}, now = Date.now()) {
       awards: computeAwards(state),
       recap: state.rounds
         .filter((r) => r.revealed)
-        .map((r) => ({ questionText: r.questionText, answerText: r.text, authorName: r.authorName })),
+        .map((r) => ({ questionText: r.questionText, answerText: r.text, authorName: authorNamesOf(r).join(', ') })),
       mine: me ? { correct: stats[me.id]?.correct ?? 0, guesses: stats[me.id]?.guesses ?? 0 } : null,
       expireAt: state.expireAt,
     };

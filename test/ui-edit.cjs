@@ -40,6 +40,7 @@ const log = (ok, m) => { console.log(`${ok ? '✓' : '✗'} ${m}`); if (!ok) pro
   await custom.press('Enter');
   await host.locator('select').nth(0).selectOption('40');
   log((await host.getByText('4/5개 선택').count()) === 1, '앱 질문을 빼고 직접 질문을 넣어 4개 유지');
+  await host.locator('select[name="rounds"]').selectOption('all');
 
   // 편집하는 도중에 누가 들어와도 쓰던 글자와 포커스가 사라지지 않는다
   await custom.fill('아직 추가 안 한 글자');
@@ -56,11 +57,26 @@ const log = (ok, m) => { console.log(`${ok ? '✓' : '✗'} ${m}`); if (!ok) pro
   await host.getByRole('heading', { name: '질문·시간 바꾸기' }).waitFor({ state: 'detached' });
   const sheetText = await host.locator('.sheet').innerText();
   log(sheetText.includes('가장 좋아하는 간식은?') && !sheetText.includes('가장 많이 쓰는 앱은?') && sheetText.includes('문항당 40초'), '저장하면 대기실 목록과 시간이 바뀜');
+  log(sheetText.includes('문제 수 참가자 수만큼'), '문제 수 선택이 저장됨');
 
   // 바뀐 질문으로 실제 게임이 시작됨
   const ctxB = await mk();
   const pB = await join(ctxB, code, '지은');
   await host.getByText('입장한 사람 2명').waitFor();
+  log(await host.getByRole('button', { name: '시작하기' }).isDisabled(), '2명으로는 시작 버튼이 눌리지 않음');
+
+  // 이름표를 눌러 내보내기
+  const ctxX = await mk();
+  const pX = await join(ctxX, code, '잘못옴');
+  host.once('dialog', (d) => d.accept());
+  await host.getByRole('button', { name: '잘못옴 내보내기' }).click();
+  await pX.getByText('진행자가 방에서 내보냈어요').waitFor({ timeout: 8000 });
+  await host.getByText('입장한 사람 2명').waitFor();
+  log(true, '이름표를 눌러 내보내면 그 사람 화면에 안내가 뜨고 목록에서 빠짐');
+
+  const ctxD = await mk();
+  const pD = await join(ctxD, code, '하늘');
+  await host.getByText('입장한 사람 3명').waitFor();
   await host.getByRole('button', { name: '시작하기' }).click();
   await pA.getByRole('button', { name: '제출하기' }).waitFor();
   const writing = await pA.locator('body').innerText();
@@ -68,6 +84,23 @@ const log = (ok, m) => { console.log(`${ok ? '✓' : '✗'} ${m}`); if (!ok) pro
   const timerNum = Number(await pA.locator('.timer .num').textContent());
   log(writing.includes('가장 좋아하는 간식은?') && !writing.includes('가장 많이 쓰는 앱은?'), '참가자의 답 쓰기 화면에 바뀐 질문이 나옴');
   log(timerNum > 150 && timerNum <= 160, `답 쓰기 시간이 바뀐 시간으로 적용됨 (질문 4개 × 40초, 남은 시간 ${timerNum}초)`);
+
+  // 쓰기만 하고 제출하지 않아도 새로고침·마감에서 사라지지 않는다
+  await pA.locator('textarea').first().fill('안 누른 답');
+  await pA.reload();
+  await pA.locator('textarea').first().waitFor();
+  log((await pA.locator('textarea').first().inputValue()) === '안 누른 답', '새로고침해도 쓰던 답이 남음');
+  await host.getByRole('button', { name: '지금 마감' }).click();
+  await pA.getByText('마감됐어요. 쓰던 답을 그대로 냈어요.').waitFor({ timeout: 8000 });
+  log((await pA.locator('.slip').count()) === 1, '제출을 안 눌러도 마감 때 답이 반영되고 안내가 뜸');
+
+  // 투표할 때 형광펜이 실제로 칠해지는 움직임
+  let voter = pB;
+  for (const p of [pA, pB, pD]) if (await p.locator('.cand').count()) { voter = p; break; }
+  await voter.locator('.cand').first().click();
+  await voter.locator('.cand.sel').waitFor();
+  const painted = await voter.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.cand.sel'), '::before').transform).a);
+  log(painted < 1, `고른 직후 형광펜이 칠해지는 중 (진행 ${painted.toFixed(2)})`);
 
   // ── 2. 취소, 방 닫고 새로 만들기 ──
   const host2Ctx = await mk(1280, 1000);

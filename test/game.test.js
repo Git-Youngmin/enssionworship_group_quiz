@@ -42,7 +42,7 @@ describe('상태 전이', () => {
     for (let i = 0; i < 4; i++) {
       assert.equal(g.state.phase, PHASE.GUESSING);
       assert.equal(g.state.roundIndex, i);
-      const author = g.state.rounds[i].authorId;
+      const author = g.state.rounds[i].authorIds[0];
       for (const id of ids) {
         if (id === author) continue;
         g.do({ type: 'vote', playerId: id, roundIndex: i, targetId: author });
@@ -58,7 +58,7 @@ describe('상태 전이', () => {
     const { g, ids } = lobbyWith(NAMES, { seed: 7 });
     g.host({ type: 'start' });
     writeAll(g, ids);
-    const authors = g.state.rounds.map((r) => r.authorId);
+    const authors = g.state.rounds.map((r) => r.authorIds[0]);
     assert.equal(new Set(authors).size, 4);
     assert.deepEqual(
       g.state.rounds.map((r) => r.qid),
@@ -187,7 +187,7 @@ describe('익명성: reveal 전에는 작성자 정보가 클라이언트로 가
       for (const viewer of viewersOf(g.state)) {
         const v = viewFor(g.state, viewer, g.now);
         const json = JSON.stringify(v);
-        assert.equal(v.round.author, undefined);
+        assert.equal(v.round.authors, undefined);
         assert.equal(v.round.tally, undefined);
         assert.equal(v.round.correctVoters, undefined);
         assert.doesNotMatch(json, /author/i, '키 이름에도 author 가 없어야 함');
@@ -197,46 +197,35 @@ describe('익명성: reveal 전에는 작성자 정보가 클라이언트로 가
         // 지금 라운드의 답 외에 다른 답 원문은 없음
         for (const t of allTexts) if (t !== r.text) assert.ok(!json.includes(t), `다른 답 유출: ${t}`);
         // isMine 은 작성자 본인 화면에서만 true
-        assert.equal(v.round.isMine, viewer.playerId === r.authorId);
+        assert.equal(v.round.isMine, r.authorIds.includes(viewer.playerId));
       }
       // 투표 진행 → 공개
       g.host({ type: 'skip' });
       const v = viewFor(g.state, { isHost: true }, g.now);
-      assert.equal(v.round.author.id, r.authorId, 'reveal 에서는 공개');
+      assert.deepEqual(v.round.authors.map((x) => x.id), r.authorIds, 'reveal 에서는 공개');
       g.host({ type: 'next' });
     }
   });
 
   test('차등 검사: 작성자만 다른 두 게임에서 작성자 아닌 사람의 화면 데이터가 완전히 같다', () => {
-    // 모두 같은 답을 쓰게 해서 "답 내용"으로는 구별이 불가능하게 만든 뒤,
-    // 시드만 바꿔 1라운드 작성자가 다른 두 상태를 찾는다.
-    const run = (seed) => {
-      const { g, ids } = lobbyWith(NAMES, { seed });
+    // 질문 1개, 라운드 1개. 같은 글("비밀 답")을 A 게임에서는 p1 이, B 게임에서는 p2 가 쓴다.
+    // 난수를 고정해서 A 는 첫 번째 답, B 는 두 번째 답을 뽑게 하면 화면에 보이는 글은 같고 작성자만 다르다.
+    const run = (texts, pickIndex) => {
+      const { g, ids } = lobbyWith(NAMES, { questions: [QUESTIONS[0]] });
       g.host({ type: 'start' });
-      writeAll(g, ids, () => '똑같은 답');
+      g.rng = () => (pickIndex + 0.5) / 4;
+      ids.forEach((id, i) => g.do({ type: 'submitAnswers', playerId: id, answers: { app: texts[i] } }));
       return { g, ids };
     };
-    const a = run(1);
-    let b = null;
-    for (let seed = 2; seed < 200 && !b; seed++) {
-      const c = run(seed);
-      if (c.g.state.rounds[0].authorId !== a.g.state.rounds[0].authorId) b = c;
-    }
-    assert.ok(b, '작성자가 다른 시드를 찾아야 함');
-    const authorA = a.g.state.rounds[0].authorId;
-    const authorB = b.g.state.rounds[0].authorId;
-    const bystanders = a.ids.filter((id) => id !== authorA && id !== authorB);
-    assert.ok(bystanders.length >= 1);
-
-    // 같은 사람이 같은 대상에게 투표하는 상황까지 맞춘다 (투표 진행 중 화면)
-    const voter = bystanders[0];
-    const target = a.ids.find((id) => id !== voter);
-    for (const g of [a.g, b.g]) g.do({ type: 'vote', playerId: voter, roundIndex: 0, targetId: target });
-
+    const a = run(['비밀 답', '둘째 답', '셋째 답', '넷째 답'], 0);
+    const b = run(['둘째 답', '비밀 답', '셋째 답', '넷째 답'], 1);
+    assert.equal(a.g.state.rounds[0].text, b.g.state.rounds[0].text);
+    assert.deepEqual(a.g.state.rounds[0].authorIds, [a.ids[0]]);
+    assert.deepEqual(b.g.state.rounds[0].authorIds, [b.ids[1]]);
+    const bystanders = [a.ids[2], a.ids[3]];
+    for (const g of [a.g, b.g]) g.do({ type: 'vote', playerId: bystanders[0], roundIndex: 0, targetId: bystanders[1] });
     for (const viewer of [{ isHost: true }, ...bystanders.map((id) => ({ playerId: id }))]) {
-      const va = viewFor(a.g.state, viewer, 0);
-      const vb = viewFor(b.g.state, viewer, 0);
-      assert.deepEqual(va, vb, `viewer ${JSON.stringify(viewer)} 화면이 작성자에 따라 달라지면 안 됨`);
+      assert.deepEqual(viewFor(a.g.state, viewer, 0), viewFor(b.g.state, viewer, 0), `viewer ${JSON.stringify(viewer)}`);
     }
   });
 
@@ -274,7 +263,7 @@ describe('투표와 점수', () => {
     const { g, ids } = lobbyWith(NAMES, { seed });
     g.host({ type: 'start' });
     writeAll(g, ids);
-    return { g, ids, author: g.state.rounds[0].authorId };
+    return { g, ids, author: g.state.rounds[0].authorIds[0] };
   }
 
   test('자기 답 투표 불가, 자기 자신 지목 불가, 후보 아닌 사람 불가', () => {
@@ -291,9 +280,9 @@ describe('투표와 점수', () => {
     g.host({ type: 'skip' });
     g.host({ type: 'next' });
     const r1 = g.state.rounds[1];
-    const voter = ids.find((id) => id !== r1.authorId);
+    const voter = ids.find((id) => id !== r1.authorIds[0]);
     assert.equal(
-      g.try({ type: 'vote', playerId: voter, roundIndex: 0, targetId: r1.authorId }).error.code,
+      g.try({ type: 'vote', playerId: voter, roundIndex: 0, targetId: r1.authorIds[0] }).error.code,
       'STALE_ROUND',
     );
     assert.deepEqual(r1.votes, {});
@@ -347,7 +336,7 @@ describe('투표와 점수', () => {
     writeAll(g, ids);
     // 시나리오: ids[0] 은 늘 정답, 나머지는 늘 ids[0] 이 아닌 다른 사람을 지목
     for (let i = 0; i < 4; i++) {
-      const author = g.state.rounds[i].authorId;
+      const author = g.state.rounds[i].authorIds[0];
       for (const id of ids) {
         if (id === author) continue;
         let target;
@@ -363,7 +352,7 @@ describe('투표와 점수', () => {
     const byKey = Object.fromEntries(awards.map((a) => [a.key, a]));
     assert.deepEqual(byKey.detective.names, ['민수']);
     assert.ok(byKey.mystery && byKey.obvious, '수수께끼/쉽게 들킨 사람 상이 있어야 함');
-    assert.deepEqual(byKey.obvious.names, [g.state.rounds[0].authorName]);
+    assert.deepEqual(byKey.obvious.names, [g.state.rounds[0].authorNames[0]]);
     const v = viewFor(g.state, { playerId: ids[0] });
     assert.equal(v.final.mine.correct, 3, '민수는 자기 라운드를 뺀 3개를 맞힘');
     assert.equal(v.final.recap.length, 4);
@@ -410,7 +399,7 @@ describe('입장과 재접속', () => {
     const { g, ids } = lobbyWith(NAMES);
     g.host({ type: 'start' });
     writeAll(g, ids);
-    const author = g.state.rounds[0].authorId;
+    const author = g.state.rounds[0].authorIds[0];
     const voter = ids.find((id) => id !== author);
     g.do({ type: 'vote', playerId: voter, roundIndex: 0, targetId: author });
     g.do({ type: 'setConnected', playerId: voter, connected: false });
@@ -477,7 +466,7 @@ describe('동시 제출·투표 (DO 안에서 순서대로 처리된다고 가�
       }
       assert.equal(g.state.phase, PHASE.GUESSING);
       for (let i = 0; i < g.state.rounds.length; i++) {
-        const author = g.state.rounds[i].authorId;
+        const author = g.state.rounds[i].authorIds[0];
         // 규칙: 각 투표자는 (자기 번호 + 라운드)로 정해진 대상에 투표, 중복 요청 포함
         const reqs = [];
         for (const id of ids) {
@@ -659,5 +648,92 @@ describe('답 임시 저장 (제출 버튼을 못 눌러도 사라지지 않게)
   test('답 쓰기 단계가 아니면 저장 거절', () => {
     const { g, ids } = lobbyWith(NAMES);
     assert.equal(g.try({ type: 'saveDraft', playerId: ids[0], answers: {} }).error.code, 'WRONG_PHASE');
+  });
+});
+
+// ───────────────────────── 같은 답·내보내기·문제 수 ─────────────────────────
+describe('같은 답을 여러 명이 쓴 경우', () => {
+  function shared() {
+    const { g, ids } = lobbyWith(NAMES, { questions: [QUESTIONS[0]] });
+    g.host({ type: 'start' });
+    g.rng = () => 0;
+    ['유튜브', ' 유 튜 브! ', '카톡', '지도'].forEach((t, i) => g.do({ type: 'submitAnswers', playerId: ids[i], answers: { app: t } }));
+    return { g, ids };
+  }
+  test('띄어쓰기·문장부호가 달라도 하나로 묶고 모두 작성자', () => {
+    const { g, ids } = shared();
+    assert.deepEqual(g.state.rounds[0].authorIds, [ids[0], ids[1]]);
+    assert.equal(g.state.rounds.length, 1);
+    for (const id of [ids[0], ids[1]]) {
+      assert.equal(viewFor(g.state, { playerId: id }).round.isMine, true);
+      assert.equal(g.try({ type: 'vote', playerId: id, roundIndex: 0, targetId: ids[2] }).error.code, 'OWN_ANSWER');
+    }
+  });
+  test('둘 중 누구를 골라도 정답, 작성자 아닌 사람이 모두 투표하면 공개', () => {
+    const { g, ids } = shared();
+    g.do({ type: 'vote', playerId: ids[2], roundIndex: 0, targetId: ids[0] });
+    g.do({ type: 'vote', playerId: ids[3], roundIndex: 0, targetId: ids[1] });
+    assert.equal(g.state.phase, PHASE.REVEAL);
+    const v = viewFor(g.state, { playerId: ids[2] });
+    assert.equal(v.round.myCorrect, true);
+    assert.deepEqual(v.round.authors.map((a) => a.name), ['민수', '지은']);
+    assert.equal(v.round.correctVoters.length, 2);
+    const stats = computeStats(g.state);
+    assert.equal(stats[ids[0]].featured, 1);
+    assert.equal(stats[ids[1]].caughtVotes, 2);
+  });
+});
+
+describe('내보내기', () => {
+  test('투표 중에 안 누르는 사람을 내보내면 바로 공개되고, 이름은 결과에 남는다', () => {
+    const { g, ids } = lobbyWith(NAMES, { seed: 5 });
+    g.host({ type: 'start' });
+    writeAll(g, ids);
+    const author = g.state.rounds[0].authorIds[0];
+    const others = ids.filter((id) => id !== author);
+    g.do({ type: 'vote', playerId: others[0], roundIndex: 0, targetId: author });
+    g.do({ type: 'vote', playerId: others[1], roundIndex: 0, targetId: author });
+    g.host({ type: 'kick', playerId: others[2] });
+    assert.equal(g.state.phase, PHASE.REVEAL);
+    assert.equal(g.state.players.length, 3);
+  });
+  test('문제의 작성자를 내보내도 게임이 이어지고 이름이 보인다', () => {
+    const { g, ids } = lobbyWith(NAMES, { seed: 5 });
+    g.host({ type: 'start' });
+    writeAll(g, ids);
+    const author = g.state.rounds[0].authorIds[0];
+    const name = g.state.players.find((p) => p.id === author).name;
+    g.host({ type: 'kick', playerId: author });
+    assert.ok(viewFor(g.state, { isHost: true }).round.candidates.some((c) => c.name === name), '후보 목록은 그대로');
+    g.host({ type: 'skip' });
+    assert.equal(viewFor(g.state, { isHost: true }).round.authors[0].name, name);
+    g.host({ type: 'endGame' });
+    assert.ok(!JSON.stringify(computeAwards(g.state)).includes(name), '어워드에서는 뺀다');
+  });
+  test('답 쓰기 중 마지막 미제출자를 내보내면 다음 단계로', () => {
+    const { g, ids } = lobbyWith(NAMES);
+    g.host({ type: 'start' });
+    writeAll(g, ids.slice(0, 3));
+    g.host({ type: 'kick', playerId: ids[3] });
+    assert.equal(g.state.phase, PHASE.GUESSING);
+  });
+});
+
+describe('문제 수와 최소 인원', () => {
+  const NINE = ['하나', '두리', '세나', '네오', '다온', '여름', '일우', '여진', '아라'];
+  test("'all' 이면 답을 낸 사람이 한 번씩 주인공이 된다", () => {
+    const { g, ids } = lobbyWith(NINE, { settings: { roundCount: 'all' } });
+    g.host({ type: 'start' });
+    writeAll(g, ids);
+    assert.equal(g.state.rounds.length, 9);
+    assert.equal(new Set(g.state.rounds.map((r) => r.authorIds[0])).size, 9);
+  });
+  test('방을 만들 때 잘못된 설정값은 버리고 기본값을 쓴다', () => {
+    const s = createRoom({ code: 'T', hostToken: HOST, questions: QUESTIONS, now: 0, settings: { writeSecondsPerQuestion: 'abc', guessSeconds: 99999, roundCount: -1 } });
+    assert.deepEqual(s.settings, { writeSecondsPerQuestion: 60, guessSeconds: 30, roundCount: null });
+  });
+  test('2명으로는 시작할 수 없다', () => {
+    const { g } = lobbyWith(['하나', '두리']);
+    assert.equal(g.try({ type: 'start', hostToken: HOST }).error.code, 'NOT_ENOUGH_PLAYERS');
   });
 });

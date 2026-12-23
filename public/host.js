@@ -20,6 +20,7 @@ let suspenseUntil = 0; // 정답 공개 전 뜸 들이는 시간의 끝
 let notice = '';
 let editing = false; // 대기실에서 질문·시간을 바꾸는 중
 let editForm = null;
+let membersOpen = false; // 게임 중 '참가자 관리'를 펼쳐 둔 상태
 let pendingSave = null; // 저장을 보낸 뒤 서버가 반영해 주기를 기다리는 값
 
 
@@ -41,6 +42,7 @@ function questionForm(presets, init, onChange) {
   const customs = init.customs.map((text) => ({ text })); // 직접 추가한 질문
   let write = init.write;
   let guess = init.guess;
+  let rounds = init.roundCount ?? null; // null: 질문 수만큼, 'all': 참가자 수만큼
   const list = h('div', { class: 'qlist' });
   const count = h('span', { class: 'muted' });
   const total = () => picked.size + customs.length;
@@ -80,7 +82,11 @@ function questionForm(presets, init, onChange) {
       h('div', { class: 'row' }, customInput, h('button', { class: 'btn ghost', type: 'button', onclick: addCustom, style: 'flex:none' }, '추가'))),
     h('div', { class: 'card', style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' },
       h('label', null, h('div', { class: 'muted' }, '답 쓰기 (문항당)'), sel([40, 60, 90, 120], write, (v) => (write = v))),
-      h('label', null, h('div', { class: 'muted' }, '투표 (문제당)'), sel([20, 30, 45, 60], guess, (v) => (guess = v)))));
+      h('label', null, h('div', { class: 'muted' }, '투표 (문제당)'), sel([20, 30, 45, 60], guess, (v) => (guess = v))),
+      h('label', { style: 'grid-column:1 / -1' }, h('div', { class: 'muted' }, '공개할 문제 수 (하나에 약 2분)'),
+        h('select', { class: 'field', name: 'rounds', onchange: (e) => (rounds = e.target.value === '' ? null : e.target.value === 'all' ? 'all' : +e.target.value) },
+          [['', '질문 수만큼'], ['all', '참가자 수만큼 (한 명씩 주인공)'], ...[...new Set([6, 8, 10, 12, ...(typeof rounds === 'number' ? [rounds] : [])])].sort((a, b) => a - b).map((n) => [String(n), `${n}문제`])]
+            .map(([value, label]) => h('option', { value, selected: value === String(rounds ?? '') || null }, label))))));
   redraw();
 
   return {
@@ -90,6 +96,7 @@ function questionForm(presets, init, onChange) {
       questions: [...presets.questions.filter((q) => picked.has(q.id)), ...customs],
       writeSecondsPerQuestion: write,
       guessSeconds: guess,
+      roundCount: rounds,
     }),
   };
 }
@@ -109,9 +116,9 @@ async function setupScreen() {
   let form;
   const createBtn = h('button', { class: 'btn block', onclick: async () => {
     createBtn.disabled = true;
-    const { questions, writeSecondsPerQuestion, guessSeconds } = form.value();
+    const { questions, writeSecondsPerQuestion, guessSeconds, roundCount } = form.value();
     try {
-      const r = await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({ questions, settings: { writeSecondsPerQuestion, guessSeconds } }) });
+      const r = await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({ questions, settings: { writeSecondsPerQuestion, guessSeconds, roundCount } }) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.message);
       const info = { code: data.code, hostToken: data.hostToken };
@@ -201,13 +208,28 @@ function phoneControlLink() {
 const sameSettings = (v, sent) =>
   v.questions.map((q) => q.text).join('\n') === sent.questions.map((q) => q.text).join('\n') &&
   v.settings.writeSecondsPerQuestion === sent.writeSecondsPerQuestion &&
-  v.settings.guessSeconds === sent.guessSeconds;
+  v.settings.guessSeconds === sent.guessSeconds &&
+  v.settings.roundCount === sent.roundCount;
+
+const roundsLabel = (n) => (n === 'all' ? '참가자 수만큼' : n == null ? '질문 수만큼' : `${n}문제`);
+
+function kickPlayer(p) {
+  if (confirm(`${p.name}님을 내보낼까요?`)) send({ t: 'kick', playerId: p.id });
+}
 
 function playersBlock(v) {
   return [
-    h('p', { class: 'center muted', style: 'margin-bottom:14px' }, v.players.length ? `입장한 사람 ${v.players.length}명` : '아직 아무도 없어요. 기다리는 중…'),
-    nameTags(v),
+    h('p', { class: 'center muted', style: 'margin-bottom:14px' }, v.players.length ? `입장한 사람 ${v.players.length}명 · 이름표를 누르면 내보낼 수 있어요` : '아직 아무도 없어요. 기다리는 중…'),
+    nameTags(v, { onPick: kickPlayer }),
   ];
+}
+
+/** 게임 중에 나간 사람 때문에 막힐 때 쓰는 참가자 관리 (접혀 있음) */
+function memberPanel(v) {
+  return h('details', { class: 'card', open: membersOpen || null, ontoggle: (e) => (membersOpen = e.target.open) },
+    h('summary', { style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, `참가자 관리 (${v.players.length}명)`),
+    h('p', { class: 'muted', style: 'margin:6px 0 16px' }, '투표를 안 하고 나간 사람이 있으면 이름표를 눌러 내보내세요. 흐린 이름표는 연결이 끊긴 사람이에요.'),
+    nameTags(v, { onPick: kickPlayer }));
 }
 
 /** 대기실의 질문 목록. 시작하기 전까지는 여기서 바꿀 수 있다 */
@@ -215,7 +237,7 @@ function questionSheet(v) {
   return h('div', { class: 'sheet' },
     h('h2', { style: 'margin-bottom:6px' }, '오늘의 질문'),
     v.questions.map((q, i) => h('div', null, `${i + 1}. ${q.text}`)),
-    h('p', { class: 'muted', style: 'margin-top:8px' }, `답 쓰기 문항당 ${v.settings.writeSecondsPerQuestion}초 · 투표 문제당 ${v.settings.guessSeconds}초`),
+    h('p', { class: 'muted', style: 'margin-top:8px' }, `답 쓰기 문항당 ${v.settings.writeSecondsPerQuestion}초 · 투표 문제당 ${v.settings.guessSeconds}초 · 문제 수 ${roundsLabel(v.settings.roundCount)}`),
     h('button', { class: 'btn ghost', style: 'margin-top:12px', onclick: startEdit }, '질문·시간 바꾸기'));
 }
 
@@ -234,7 +256,7 @@ async function startEdit() {
     if (p && p.text === q.text) pickedIds.push(q.id);
     else customs.push(q.text);
   }
-  editForm = questionForm(presets, { pickedIds, customs, write: view.settings.writeSecondsPerQuestion, guess: view.settings.guessSeconds },
+  editForm = questionForm(presets, { pickedIds, customs, write: view.settings.writeSecondsPerQuestion, guess: view.settings.guessSeconds, roundCount: view.settings.roundCount },
     (n) => document.getElementById('save-q')?.toggleAttribute('disabled', n < 1));
   editing = true;
   renderKey = '';
@@ -251,7 +273,7 @@ function cancelEdit() {
 function saveEdit() {
   const sent = editForm.value();
   pendingSave = sent;
-  if (!send({ t: 'updateSettings', questions: sent.questions, writeSecondsPerQuestion: sent.writeSecondsPerQuestion, guessSeconds: sent.guessSeconds })) pendingSave = null;
+  if (!send({ t: 'updateSettings', ...sent })) pendingSave = null;
 }
 
 function questionEditor() {
@@ -290,7 +312,7 @@ function writingScreen(v) {
     h('div', { class: 'center' }, h('span', { class: 'step' }, '답 쓰기'), h('h1', { style: 'margin-top:10px' }, '폰으로 답을 써 주세요'), h('p', { class: 'muted' }, '다른 사람 답은 보이지 않아요')),
     timerEl(),
     h('div', { class: 'sheet' }, v.questions.map((q, i) => h('div', { style: 'font-size:1.2em' }, `${i + 1}. ${q.text}`))),
-    h('div', null, h('p', { class: 'center muted', style: 'margin-bottom:14px' }, `${v.writing.doneCount}/${v.writing.total}명 제출`), nameTags(v, { showDone: true })),
+    h('div', null, h('p', { class: 'center muted', style: 'margin-bottom:14px' }, `${v.writing.doneCount}/${v.writing.total}명 제출 · 이름표를 누르면 내보낼 수 있어요`), nameTags(v, { showDone: true, onPick: kickPlayer })),
   ];
 }
 
@@ -305,6 +327,7 @@ function guessingScreen(v) {
       h('h2', { class: 'center' }, '이 답은 누가 썼을까요?'),
       voteDots(r.votedCount, r.voterTotal),
       h('p', { class: 'muted center' }, '내 답에는 투표할 수 없어요')),
+    memberPanel(v),
   ];
 }
 
@@ -321,12 +344,14 @@ function revealScreen(v) {
   return [
     h('div', { class: 'stage' },
       ...head,
-      stamp(r.author.name),
+      stamp(r.authors),
+      r.authors.length > 1 && h('p', { class: 'center' }, `같은 답을 쓴 사람이 ${r.authors.length}명이에요!`),
       h('div', { class: 'card' }, tallyView(r)),
       r.correctVoters.length > 0
         ? h('div', { class: 'verdict' }, icon('check', { size: 26 }), `맞힌 사람: ${r.correctVoters.join(', ')}`)
         : h('div', { class: 'verdict no' }, '아무도 못 맞혔어요!'),
-      h('div', { class: 'say' }, icon('mic', { size: 28 }), `${r.author.name}님, 이 답에 대해 한마디 부탁해요!`)),
+      h('div', { class: 'say' }, icon('mic', { size: 28 }), `${r.authors.map((a) => `${a.name}님`).join(', ')}, 이 답에 대해 한마디 부탁해요!`)),
+    memberPanel(v),
   ];
 }
 
