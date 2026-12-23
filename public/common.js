@@ -132,9 +132,9 @@ export function connectRoom({ code, hello, onView, onJoined, onError, onStatus, 
 
   open();
   return {
-    send(obj) {
+    send(obj, { quiet = false } = {}) {
       if (ws?.readyState === 1) { ws.send(JSON.stringify(obj)); return true; }
-      toast('연결이 끊겨 있어요. 잠시만 기다려 주세요.');
+      if (!quiet) toast('연결이 끊겨 있어요. 잠시만 기다려 주세요.');
       return false;
     },
     stop() { stopped = true; ws?.close(); },
@@ -169,6 +169,11 @@ export function syncClock(view) {
   } else if (view.deadline) {
     clock.total = Math.max(clock.total, view.deadline - view.serverNow); // 시간 추가 대응
   }
+}
+
+/** 타이머 마감까지 남은 시간(ms). 타이머가 없으면 Infinity */
+export function remainingMs() {
+  return clock.deadline == null ? Infinity : clock.deadline - (Date.now() + clock.offset);
 }
 
 /** 화면이 바뀔 때 스크린 리더에게 알린다 (눈에는 보이지 않음) */

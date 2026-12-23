@@ -205,7 +205,8 @@ export class Room extends DurableObject {
   buildAction(msg, att, state) {
     switch (msg.t) {
       case 'submitAnswers':
-        return { type: 'submitAnswers', playerId: att.playerId, answers: msg.answers };
+      case 'saveDraft':
+        return { type: msg.t, playerId: att.playerId, answers: msg.answers };
       case 'vote':
         return { type: 'vote', playerId: att.playerId, roundIndex: msg.roundIndex, targetId: msg.targetId };
       case 'start':
@@ -231,6 +232,12 @@ export class Room extends DurableObject {
 
   apply(ws, action) {
     const r = reduce(this.load(), action, { now: Date.now(), rng: Math.random });
+    if (action.type === 'saveDraft') {
+      // 임시 저장은 다른 사람 화면에 바뀌는 것이 없으므로 알리지 않는다.
+      // 단계가 넘어간 뒤 늦게 도착한 저장은 조용히 버린다.
+      if (r.ok) this.save(r.state);
+      return;
+    }
     if (!r.ok) return this.sendError(ws, r.error.code, r.error.message);
     this.save(r.state);
     if (action.type === 'kick') this.closePlayerSockets(action.playerId);

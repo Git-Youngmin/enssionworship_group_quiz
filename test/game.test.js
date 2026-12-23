@@ -630,3 +630,34 @@ describe('닉네임 이어하기 (저장 정보를 잃고 같은 닉네임으로
     assert.ok(!json.includes(tok(60)));
   });
 });
+
+// ───────────────────────── 임시 저장 ─────────────────────────
+describe('답 임시 저장 (제출 버튼을 못 눌러도 사라지지 않게)', () => {
+  test('저장만 하고 제출하지 않아도 마감되면 그 답이 게임에 나온다', () => {
+    const { g, ids } = lobbyWith(NAMES);
+    g.host({ type: 'start' });
+    g.do({ type: 'saveDraft', playerId: ids[1], answers: { app: '쓰던 답' } });
+    assert.equal(g.state.done[ids[1]], undefined, '제출로 치지 않음');
+    g.advance(60 * 4 * 1000);
+    g.do({ type: 'tick' });
+    assert.ok(g.state.answerers.includes(ids[1]));
+    assert.equal(g.state.rounds[0].text, '쓰던 답');
+  });
+
+  test('저장한 답은 본인 화면에만 보이고, 다 지우면 답 안 함이 된다', () => {
+    const { g, ids } = lobbyWith(NAMES);
+    g.host({ type: 'start' });
+    g.do({ type: 'saveDraft', playerId: ids[0], answers: { app: '비밀 초안' } });
+    assert.deepEqual(viewFor(g.state, { playerId: ids[0] }).writing.myAnswers, { app: '비밀 초안' });
+    assert.ok(!JSON.stringify(viewFor(g.state, { playerId: ids[1] })).includes('비밀 초안'));
+    assert.ok(!JSON.stringify(viewFor(g.state, { isHost: true })).includes('비밀 초안'));
+    g.do({ type: 'saveDraft', playerId: ids[0], answers: { app: '  ' } });
+    g.host({ type: 'skip' });
+    assert.ok(!g.state.answerers.includes(ids[0]));
+  });
+
+  test('답 쓰기 단계가 아니면 저장 거절', () => {
+    const { g, ids } = lobbyWith(NAMES);
+    assert.equal(g.try({ type: 'saveDraft', playerId: ids[0], answers: {} }).error.code, 'WRONG_PHASE');
+  });
+});

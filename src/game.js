@@ -270,22 +270,18 @@ const HANDLERS = {
 
   // 답 제출(여러 번 제출하면 마지막 것으로 덮어씀). 빈 칸은 "답 안 함".
   submitAnswers(s, a, now, rng) {
-    if (s.phase !== PHASE.WRITING) return fail('WRONG_PHASE');
-    const p = findPlayer(s, a.playerId);
-    if (!p) return fail('NOT_PLAYER');
-    const input = a.answers && typeof a.answers === 'object' ? a.answers : {};
-    const mine = {};
-    for (const q of s.questions) {
-      const text = cleanText(input[q.id]);
-      if (!text) continue;
-      if (charLength(text) > LIMITS.ANSWER_MAX) return fail('ANSWER_TOO_LONG');
-      mine[q.id] = text;
-    }
-    s.answers[p.id] = mine;
-    s.done[p.id] = true;
+    const r = storeAnswers(s, a);
+    if (r.ok === false) return r;
+    s.done[a.playerId] = true;
     // 접속 중인 사람이 모두 제출하면 바로 다음 단계로
     const waiting = s.players.filter((x) => x.connected && !s.done[x.id]);
     if (waiting.length === 0) endWriting(s, now, rng);
+  },
+
+  // 쓰는 중인 답 임시 저장. "제출"로 치지 않지만, 마감되면 이 내용이 그대로 답이 된다.
+  // (제출 버튼을 못 눌렀거나 폰이 꺼져도 쓴 답이 사라지지 않게)
+  saveDraft(s, a) {
+    return storeAnswers(s, a);
   },
 
   vote(s, a, now) {
@@ -347,6 +343,22 @@ const HANDLERS = {
     toFinal(s, now);
   },
 };
+
+// 답을 검사해서 저장한다. 실패하면 {ok:false}
+function storeAnswers(s, a) {
+  if (s.phase !== PHASE.WRITING) return fail('WRONG_PHASE');
+  if (!findPlayer(s, a.playerId)) return fail('NOT_PLAYER');
+  const input = a.answers && typeof a.answers === 'object' ? a.answers : {};
+  const mine = {};
+  for (const q of s.questions) {
+    const text = cleanText(input[q.id]);
+    if (!text) continue;
+    if (charLength(text) > LIMITS.ANSWER_MAX) return fail('ANSWER_TOO_LONG');
+    mine[q.id] = text;
+  }
+  s.answers[a.playerId] = mine;
+  return {};
+}
 
 function endWriting(s, now, rng) {
   s.answerers = s.players.filter((p) => Object.keys(s.answers[p.id] ?? {}).length > 0).map((p) => p.id);
