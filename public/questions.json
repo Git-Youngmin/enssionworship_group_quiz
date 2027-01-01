@@ -1,5 +1,5 @@
 {
-  "_설명": "질문 프리셋. level: light(가벼움) / middle(중간) / deep(깊음). defaultSet 은 방을 만들 때 기본으로 고르는 질문 id 목록(최대 5개).",
+  "_설명": "질문 프리셋. level: light(가벼움) / middle(중간) / deep(깊음). defaultSet 은 방을 만들 때 기본으로 고르는 질문 id 목록(최대 10개).",
   "levels": {
     "light": "가벼움",
     "middle": "중간",

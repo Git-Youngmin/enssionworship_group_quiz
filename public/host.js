@@ -27,7 +27,7 @@ let pendingSave = null; // 저장을 보낸 뒤 서버가 반영해 주기를 �
 
 
 // ───────────── 질문 고르기 부품 (방 만들기 · 대기실 "질문·시간 바꾸기"에서 같이 씀) ─────────────
-const MAX_Q = 5;
+const MAX_Q = 10;
 let presetsCache = null;
 async function loadPresets() {
   presetsCache ??= await (await fetch('/questions.json')).json();

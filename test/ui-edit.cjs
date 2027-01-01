@@ -50,7 +50,7 @@ const log = (ok, m) => { console.log(`${ok ? '✓' : '✗'} ${m}`); if (!ok) pro
   await custom.fill('가장 좋아하는 간식은?');
   await custom.press('Enter');
   await host.locator('select').nth(0).selectOption('40');
-  log((await host.getByText('4/5개 선택').count()) === 1, '앱 질문을 빼고 직접 질문을 넣어 4개 유지');
+  log((await host.getByText('4/10개 선택').count()) === 1, '앱 질문을 빼고 직접 질문을 넣어 4개 유지');
   await host.locator('select[name="rounds"]').selectOption('all');
 
   // 편집하는 도중에 누가 들어와도 쓰던 글자와 포커스가 사라지지 않는다
@@ -140,6 +140,32 @@ const log = (ok, m) => { console.log(`${ok ? '✓' : '✗'} ${m}`); if (!ok) pro
   log(true, '참가자 화면에는 "방이 닫혔어요" 안내');
   const gone = await fetch(`${BASE}/api/rooms/${code2}`);
   log(gone.status === 404, `이전 방은 삭제됨 (조회 ${gone.status})`);
+
+  // ── 3. 질문 10개 ──
+  const bigCtx = await mk(1280, 1000);
+  const big = await bigCtx.newPage();
+  await big.goto(`${BASE}/host.html`);
+  await big.locator('.qitem').first().waitFor();
+  const boxes = big.locator('.qitem input');
+  for (let i = 0; i < (await boxes.count()) && (await big.getByRole('checkbox', { checked: true }).count()) < 10; i++) await boxes.nth(i).check();
+  log((await big.getByText('10/10개 선택').count()) === 1, '질문을 10개까지 고를 수 있음');
+  await big.locator('.qitem input:not(:checked)').first().click();
+  log((await big.getByRole('checkbox', { checked: true }).count()) === 10, '11번째는 골라지지 않음');
+  await big.getByRole('button', { name: '방 만들기', exact: true }).click();
+  await big.locator('.code').waitFor();
+  const bigCode = (await big.locator('.code').textContent()).trim();
+  const narrow = [];
+  for (const n of ['가', '나', '다']) narrow.push(await join(await mk(320, 700), bigCode, n));
+  await big.getByRole('button', { name: '시작하기' }).click();
+  await narrow[0].getByRole('button', { name: '제출하기' }).waitFor();
+  const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  log((await narrow[0].locator('textarea').count()) === 10 && (await overflow(narrow[0])) <= 0, '좁은 폰(320px)에서 답 쓰기 칸 10개, 가로 스크롤 없음');
+  for (const [who, p] of narrow.entries()) {
+    for (let i = 0; i < 10; i++) await p.locator('textarea').nth(i).fill(`${who}번의 ${i}번 답`);
+    await p.getByRole('button', { name: '제출하기' }).click();
+  }
+  await narrow[0].getByText('1 / 10번째').waitFor({ timeout: 10000 });
+  log(true, '문제 10개로 게임이 시작됨');
 
   await browser.close();
 })().catch((e) => { console.error('실패:', e.message); process.exit(1); });

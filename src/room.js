@@ -59,7 +59,7 @@ export class Room extends DurableObject {
     try {
       state = createRoom({ code, hostToken, questions, settings, now: Date.now() });
     } catch {
-      return { ok: false, reason: 'BAD', message: '질문 구성이 올바르지 않아요. (1~5개, 각 60자 이내)' };
+      return { ok: false, reason: 'BAD', message: '질문 구성이 올바르지 않아요. (1~10개, 각 60자 이내)' };
     }
     this.save(state);
     return { ok: true };

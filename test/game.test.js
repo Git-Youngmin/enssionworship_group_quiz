@@ -121,7 +121,7 @@ describe('상태 전이', () => {
     assert.equal(g.state.questions[0].level, 'custom');
     assert.equal(g.try({ type: 'updateSettings', hostToken: HOST, questions: [] }).error.code, 'BAD_QUESTIONS');
     assert.equal(
-      g.try({ type: 'updateSettings', hostToken: HOST, questions: Array(6).fill({ text: 'q' }) }).error.code,
+      g.try({ type: 'updateSettings', hostToken: HOST, questions: Array(11).fill({ text: 'q' }) }).error.code,
       'BAD_QUESTIONS',
     );
     assert.equal(g.try({ type: 'updateSettings', hostToken: HOST, guessSeconds: 1 }).error.code, 'BAD_SETTINGS');

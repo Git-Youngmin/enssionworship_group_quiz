@@ -12,7 +12,7 @@ export const LIMITS = Object.freeze({
   ANSWER_MAX: 80, // 답 최대 글자 수
   QUESTION_MAX: 60, // 직접 추가하는 질문 최대 글자 수
   MIN_QUESTIONS: 1,
-  MAX_QUESTIONS: 5,
+  MAX_QUESTIONS: 10,
   MIN_PLAYERS_TO_START: 3, // 2명이면 후보가 한 명뿐이라 게임이 되지 않는다
   MAX_ROUNDS: 12,
   WRITE_SECONDS: [20, 300], // 문항당 쓰기 시간 범위
